@@ -15,7 +15,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
 # Dalvik vm configs
-$(call inherit-product, frameworks/native/build/phone-xhdpi-8192-dalvik-heap.mk)
+# Dalvik heap for the 8 GB+ amethyst SKUs (from AxionOS via EvolutionX;
+# LineageOS has no 8192 profile in frameworks/native).
+$(call inherit-product, device/xiaomi/amethyst/configs/dalvik/phone-xhdpi-8192-dalvik-heap.mk)
 
 # pKVM
 $(call inherit-product, packages/modules/Virtualization/apex/product_packages.mk)
@@ -51,6 +53,10 @@ PRODUCT_PACKAGES += \
 # API
 BOARD_SHIPPING_API_LEVEL := 34
 PRODUCT_SHIPPING_API_LEVEL := $(BOARD_SHIPPING_API_LEVEL)
+
+# XiaomiParts and the eSIM switcher are platform apps that need vendor sysfs
+# and HAL access, so they cannot be coredomain. Report, don't enforce.
+PRODUCT_ENFORCE_SELINUX_TREBLE_LABELING := false
 
 # Audio
 $(call soong_config_set_bool, android_hardware_audio, skip_speaker_layout_channel_mask_field, true)
@@ -206,13 +212,15 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.qti \
     android.hardware.health-service.qti_recovery
 
-# Kernel (prebuilt) & system DLKM
-PREBUILT_KERNEL_PATH := device/xiaomi/amethyst-kernel
-GKI_VERSION := 6.1.138-android14-11-g0c3d559bcd85-ab14529422
-
+# Kernel: source or stock prebuilt, picked in amethyst-kernel.mk. A source
+# kernel produces its own kernel and system_dlkm; the prebuilt one ships
+# the stock ones.
+include device/xiaomi/amethyst/configs/kernel/amethyst-kernel.mk
+ifeq ($(AMETHYST_KERNEL),prebuilt)
 PRODUCT_COPY_FILES += \
-    $(PREBUILT_KERNEL_PATH)/images/kernel:kernel \
-    $(call find-copy-subdir-files,*,$(PREBUILT_KERNEL_PATH)/modules/system_dlkm/$(GKI_VERSION)/,$(TARGET_COPY_OUT_SYSTEM_DLKM)/lib/modules/$(GKI_VERSION)/)
+    $(AMETHYST_KERNEL_PREBUILT_DIR)/images/kernel:kernel \
+    $(call find-copy-subdir-files,*,$(AMETHYST_KERNEL_PREBUILT_DIR)/modules/system_dlkm/$(AMETHYST_GKI_VERSION)/,$(TARGET_COPY_OUT_SYSTEM_DLKM)/lib/modules/$(AMETHYST_GKI_VERSION)/)
+endif
 
 # IPACM
 PRODUCT_PACKAGES += \

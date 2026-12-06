@@ -85,7 +85,6 @@ TARGET_USES_VULKAN := true
 # Kernel
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_RAMDISK_USE_LZ4 := true
-TARGET_NEEDS_DTBOIMAGE := true
 
 BOARD_KERNEL_BASE := 0x00000000
 BOARD_KERNEL_PAGESIZE := 4096
@@ -111,22 +110,70 @@ BOARD_BOOTCONFIG := \
     androidboot.vendor.qspa=true \
     androidboot.init_fatal_reboot_target=recovery
 
-# Kernel
-PREBUILT_PATH := $(DEVICE_PATH)-kernel
-ifeq ($(TARGET_BUILD_KERNEL_FROM_SOURCE),true)
-TARGET_KERNEL_SOURCE := kernel/xiaomi/amethyst
-TARGET_KERNEL_CONFIG := amethyst_defconfig
-BOARD_KERNEL_IMAGE_NAME := Image
+# Kernel: built from source or stock prebuilt, picked in amethyst-kernel.mk
+include $(DEVICE_PATH)/configs/kernel/amethyst-kernel.mk
+PREBUILT_PATH := $(AMETHYST_KERNEL_PREBUILT_DIR)
+
+# DTB and DTBO, picked in amethyst-kernel.mk (AMETHYST_DT).
+ifeq ($(AMETHYST_DT),source)
+# Built by sm7635-devicetrees' amethyst-dt.mk through kernel.mk's custom hooks.
+# dtb.img goes into vendor_boot and dtbo.img into dtbo, as with stock;
+# BOARD_PREBUILT_DTBOIMAGE keeps the BoardConfigKernel.mk default, which is
+# the dtbo.img that amethyst-dt.mk produces.
+TARGET_NEEDS_DTBOIMAGE := true
+BOARD_CUSTOM_DTBIMG_MK := $(AMETHYST_DT_MK)
+BOARD_CUSTOM_DTBOIMG_MK := $(AMETHYST_DT_MK)
 else
-# Kernel (prebuilt)
+# Stock DTB and DTBO.
+BOARD_PREBUILT_DTBIMAGE_DIR := $(PREBUILT_PATH)/images/dtbs/
+BOARD_PREBUILT_DTBOIMAGE := $(PREBUILT_PATH)/images/dtbo.img
+endif
+
+ifeq ($(AMETHYST_KERNEL),source)
+TARGET_KERNEL_SOURCE := $(AMETHYST_KERNEL_SOURCE_DIR)
+TARGET_KERNEL_CONFIG := \
+    gki_defconfig \
+    vendor/pineapple_GKI.config \
+    vendor/amethyst_GKI.config \
+    vendor/amethyst_standalone.config
+TARGET_KERNEL_CLANG_PATH := $(abspath $(AMETHYST_KERNEL_CLANG_PATH))
+
+# Every vendor module project that is synced; see amethyst-kernel.mk.
+TARGET_KERNEL_EXT_MODULE_ROOT := $(AMETHYST_KERNEL_EXT_MODULE_ROOT)
+TARGET_KERNEL_EXT_MODULES := $(AMETHYST_KERNEL_EXT_MODULES)
+ifneq ($(AMETHYST_KERNEL_EXT_MODULES_MISSING),)
+$(warning amethyst: not building missing module projects: $(AMETHYST_KERNEL_EXT_MODULES_MISSING))
+BOARD_KERNEL_MODULES_LOAD_ALLOW_MISSING := true
+endif
+
+# Load lists: the stock load order minus modules with no source (Xiaomi
+# mi_*/millet/migt/... and absent parts).
+BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE := $(DEVICE_PATH)/modules/modules.blocklist
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE := $(BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE)
+
+first_stage_modules := $(strip $(shell cat $(DEVICE_PATH)/modules/modules.list.first_stage))
+recovery_modules := $(strip $(shell cat $(DEVICE_PATH)/modules/modules.list.recovery))
+vendor_dlkm_modules := $(strip $(shell cat $(DEVICE_PATH)/modules/modules.list.vendor_dlkm))
+system_dlkm_modules := $(strip $(shell cat $(DEVICE_PATH)/modules/modules.list.system_dlkm))
+
+BOARD_SYSTEM_KERNEL_MODULES_LOAD := $(system_dlkm_modules)
+BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(first_stage_modules)
+BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(recovery_modules)
+BOARD_VENDOR_KERNEL_MODULES_LOAD := $(vendor_dlkm_modules)
+
+# The load lists hold only what init loads; ship each list's dependencies
+# alongside it, as stock vendor_boot does (e.g. hdcp_qseecom_dlkm for msm_drm).
+TARGET_AUTO_COLLECT_KERNEL_MODULE_DEPS := true
+
+SYSTEM_KERNEL_MODULES := $(BOARD_SYSTEM_KERNEL_MODULES_LOAD)
+BOOT_KERNEL_MODULES := $(sort $(first_stage_modules) $(recovery_modules))
+else
+# Stock prebuilt kernel; system_dlkm is copied in device.mk.
+TARGET_NEEDS_DTBOIMAGE := true
 TARGET_PREBUILT_KERNEL := $(PREBUILT_PATH)/images/kernel
 TARGET_NO_KERNEL_OVERRIDE := true
 TARGET_KERNEL_SOURCE := $(PREBUILT_PATH)/kernel-headers
-endif
-BOARD_PREBUILT_DTBIMAGE_DIR := $(PREBUILT_PATH)/images/dtbs/
-BOARD_PREBUILT_DTBOIMAGE := $(PREBUILT_PATH)/images/dtbo.img
 
-# Kernel modules
 DLKM_MODULES_PATH := $(PREBUILT_PATH)/modules/vendor_dlkm
 RAMDISK_MODULES_PATH := $(PREBUILT_PATH)/modules/vendor_boot
 
@@ -138,6 +185,7 @@ BOARD_VENDOR_RAMDISK_KERNEL_MODULES := $(wildcard $(RAMDISK_MODULES_PATH)/*.ko)
 BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(patsubst %,$(RAMDISK_MODULES_PATH)/%,$(shell cat $(RAMDISK_MODULES_PATH)/modules.load))
 BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD  := $(patsubst %,$(RAMDISK_MODULES_PATH)/%,$(shell cat $(RAMDISK_MODULES_PATH)/modules.load.recovery))
 BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE := $(RAMDISK_MODULES_PATH)/modules.blocklist
+endif
 
 # Partitions
 BOARD_BOOTIMAGE_PARTITION_SIZE := 100663296
